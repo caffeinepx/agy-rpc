@@ -1,0 +1,4 @@
+/target
+*.log
+captured.jsonl
+.agents/hooks.json
