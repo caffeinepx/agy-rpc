@@ -50,6 +50,8 @@ agy-rpc preset unhinged  # switch live (daemon hot-reloads)
 
 ## Configure
 
+The default card is enough to get started. The config file has a lot more than that: card text, presets, privacy, idle timeout, Discord images, buttons, and hidden projects.
+
 Edit `~/.config/agy-rpc/config.toml`. Changes apply automatically about half a second after you save.
 
 ```toml
@@ -61,9 +63,17 @@ state   = "{activity}[ · {sessions}]"
 show_file_names = true   # "Editing main.rs" instead of "Editing code"
 ```
 
+Common things people change:
+
+- `preset` picks a text pack. `agy-rpc preset unhinged` switches it live.
+- `[display]` sets the two Discord lines, the images, and per-state overrides.
+- `[privacy]` turns on file names, command names, titles, and token stats.
+- `idle_timeout_minutes` and `timestamp` control when a quiet session disappears and whether the elapsed timer runs.
+- `[[buttons]]` adds up to two links. Only other people see them.
+
 By default, only the project name, git branch, model, and activity type are shared. File names, command program names, token/turn stats, and conversation titles are opt-in. `{cost}` is accepted in templates and stays empty, because Antigravity does not record a per-session dollar amount. Full shell commands and prompts are never sent.
 
-See [docs/config.md](docs/config.md) for every variable, custom presets, per-state overrides, buttons, and hidden projects.
+The full guide is **[docs/config.md](docs/config.md)**. It lists every setting, template variable, custom preset, and hidden-project rule. `agy-rpc config init` writes a commented default file, and `agy-rpc config check` validates yours and previews the result.
 
 ## Commands
 

@@ -58,6 +58,8 @@ This file tracks architecture decisions, verified Antigravity CLI internals, bui
 
 8. **Live hook payloads (AGY 1.6.3)**: camelCase protojson with `conversationId`, `workspacePaths`, `transcriptPath`, `modelName`, `lastUserInput`, and `toolCall.{id,name,args}`. `PostToolUse` also includes `result`. Fixtures redact `lastUserInput`, tool results, and file contents.
 
+- **README config guide**: The README Configure section now says the config file has more than the two starter examples, lists the common switches, and points to `docs/config.md` as the full guide.
+
 ## Next / Backlog
 
 - None for this parity pass.

@@ -1,5 +1,7 @@
 # Configuring `agy-rpc`
 
+This is the full configuration guide. The README only shows the common switches.
+
 Config file: `~/.config/agy-rpc/config.toml`. Override the path with `AGY_RPC_CONFIG`.
 
 - `agy-rpc config init` writes a fully commented default file.
