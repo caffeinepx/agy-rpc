@@ -25,6 +25,20 @@ This file tracks architecture decisions, verified Antigravity CLI internals, bui
     - Hook latency (20 runs against live daemon): median `1.41 ms` (`0.82 ms` min, `2.05 ms` max), 0 stdout bytes.
     - Plugin validation: `agy plugin validate --strict` passes with 0 warnings (`hooks: 1`).
     - Live end-to-end verified: AGY loaded `~/.gemini/config/plugins/agy-rpc`, autospawned `agy-rpc daemon` on `PreInvocation`, connected to Discord at `/run/user/1000/discord-ipc-0` (`client_id 1584466615251107934`), and rendered live session state (`Antigravity 1.6.1 · gemini-4-neon`, `Running a command`, `terminal` icon).
+- **Parity pass (AGY 1.6.3)**: Done and verified.
+  - Root cause of the live mismatch: `~/.config/agy-rpc/config.toml` used grok-rpc's `{cost}` variable, which agy-rpc rejected. The daemon kept built-in defaults, so `preset = "unhinged"` never applied and the grok-style details/state templates never loaded.
+  - `{cost}` is now a known stats variable. It stays empty because AGY does not write a per-session USD cost, so `[ · {cost}]` hides itself.
+  - Live CLI hooks send `transcriptPath` as `~/.gemini/antigravity-cli/brain/<id>/.system_generated/logs/transcript_full.jsonl`. That file has the same `PLANNER_RESPONSE` token fields as `transcript.jsonl`. If the hint is missing, enrichment falls back to `transcript_full.jsonl` and then `transcript.jsonl`.
+  - Live hook tool args are unquoted (`Path`, `CommandLine`). Transcripts still wrap some values in extra quotes, so file/command parsing strips those quotes.
+  - Session stats refresh on every hook event. Plugin hooks now include `PostInvocation`.
+  - Captured and redacted live payloads live in `tests/fixtures/events/`.
+  - Verified metrics:
+    - Unit tests: 43 passed, 0 failed (`cargo test --offline`).
+    - Lint: `cargo clippy --offline -- -D warnings` clean.
+    - Release build: 5.86s incremental, stripped binary installed to `~/.local/bin/agy-rpc`.
+    - Hook latency (20 runs against live daemon): median `1.06 ms` (`0.82 ms` min, `1.34 ms` max), 0 stdout bytes, exit 0.
+    - `agy-rpc config check` accepts the grok-style local config. Preview with `unhinged` rendered `Butchering main.rs`, `Staring at README.md like it owes me`, `Running cargo`, and `agy-rpc ✦ 1.3M tokens`. `{cost}` stayed hidden.
+    - Live AGY turn: Discord payload showed `Staring at Cargo.toml like it owes me`, `Running sleep`, unhinged thinking/idle lines, and tokens climbing `13.7K` → `27.7K` → `41.7K`.
 
 ## Verified Gotchas & Design Decisions
 
@@ -33,10 +47,17 @@ This file tracks architecture decisions, verified Antigravity CLI internals, bui
 3. **Hook stdout stays empty**: AGY `PreToolUse` treats `"decision": "allow"` as auto-approving a tool and `{}` can be problematic depending on hook mode. Printing nothing and exiting `0` keeps the hook strictly observational without affecting user permission prompts.
 4. **No `SessionEnd` hook in AGY**: Solved cleanly by `File::try_lock()` probing `~/.gemini/antigravity-cli/presence/<conversationId>.lock` every 15s. Because Linux `flock(2)` works on `O_RDONLY` file descriptors and releases automatically on exit or `SIGKILL`, liveness is simpler and more reliable than PID polling.
 5. **PascalCase tool args**: AGY tool calls pass PascalCase argument keys (`Path`, `CommandLine`, `TypeName`, etc.), unlike Grok's snake_case. `src/daemon/state.rs` checks both forms defensively.
-6. **No `cost` or `permission_mode` variables**: AGY tracks plan/credit usage rather than per-turn USD ticks and does not emit `permissionMode` in hook payloads. Available stats are `{tokens}` and `{turns}` (gated behind `privacy.show_stats`).
+6. **`{cost}` is accepted but empty**: AGY tracks plan/credit usage rather than per-turn USD ticks and does not emit `permissionMode` in hook payloads. `{cost}` is a known variable so grok-rpc templates load. Available stats with a real value are `{tokens}` and `{turns}` (gated behind `privacy.show_stats`).
 7. **Token deduplication**: `src/template.rs` suppresses duplicate `{file}` and `{command}` tokens on the same rendered line so `{activity}[ {file}]` renders `Editing main.rs` rather than `Editing main.rs main.rs`.
+
+- **GitHub & Release (`v0.1.0`)**: Published to `https://github.com/caffeinepx/agy-rpc`.
+  - Release `v0.1.0` built and published static musl binaries + SHA-256 checksums for `x86_64-unknown-linux-musl` (`1.35 MiB`) and `aarch64-unknown-linux-musl` (`1.19 MiB`).
+  - `README.md` showcases `assets/preview.png`, one-line `install.sh`, release download, and Cargo install instructions.
+- **GitHub & Release (`v0.1.1`)**: Parity and config-load fixes. See `CHANGELOG.md`.
+  - Tag `v0.1.1` builds the same musl release assets as `v0.1.0`.
+
+8. **Live hook payloads (AGY 1.6.3)**: camelCase protojson with `conversationId`, `workspacePaths`, `transcriptPath`, `modelName`, `lastUserInput`, and `toolCall.{id,name,args}`. `PostToolUse` also includes `result`. Fixtures redact `lastUserInput`, tool results, and file contents.
 
 ## Next / Backlog
 
-- Capture live AGY hook payloads into `tests/fixtures/events/` for regression tests.
-- Monitor GitHub Actions `ci` and `release` workflows for `v0.1.0` (`x86_64-unknown-linux-musl` + `aarch64-unknown-linux-musl`).
+- None for this parity pass.

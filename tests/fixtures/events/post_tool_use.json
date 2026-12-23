@@ -1,0 +1,25 @@
+{
+  "artifactDirectoryPath": "/home/latte/.gemini/antigravity-cli/brain/aa3699ea-babd-4dc9-bd61-81caa161d2e5",
+  "conversationId": "aa3699ea-babd-4dc9-bd61-81caa161d2e5",
+  "cwd": "/home/latte/Projects/agy-rpc",
+  "error": "",
+  "hookEventName": "PostToolUse",
+  "lastUserInput": "redacted",
+  "modelName": "gemini-4-hydrogen-low",
+  "result": "redacted",
+  "rootConversationId": "aa3699ea-babd-4dc9-bd61-81caa161d2e5",
+  "stepIdx": 2,
+  "toolCall": {
+    "args": {
+      "EndLine": 8,
+      "Path": "/home/latte/Projects/agy-rpc/README.md",
+      "StartLine": 1
+    },
+    "id": "call_8021742306844977464",
+    "name": "read_file"
+  },
+  "transcriptPath": "/home/latte/.gemini/antigravity-cli/brain/aa3699ea-babd-4dc9-bd61-81caa161d2e5/.system_generated/logs/transcript_full.jsonl",
+  "workspacePaths": [
+    "/home/latte/Projects/agy-rpc"
+  ]
+}

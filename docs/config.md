@@ -48,7 +48,7 @@ States: `idle`, `thinking`, `approval`, `compacting`, `error`, `edit`, `terminal
 | `mcp_server` | Server name for MCP tool calls | always on |
 | `error` | Error summary (e.g. `Rate limited`, `Server error`) | always on |
 | `session_title` | Antigravity conversation title from annotations | `show_session_title` (off) |
-| `tokens`, `turns` | Session totals from `transcript.jsonl` (`1.3M`, `4`) | `show_stats` (off) |
+| `tokens`, `cost`, `turns` | Session totals from the conversation transcript (`1.3M`, `4`). `{cost}` is accepted so grok-rpc templates load, and stays empty because Antigravity does not record a per-session USD amount | `show_stats` (off) |
 | `edits`, `commands` | Edit and command counts for this session | always on |
 | `subagents` | Number of active subagents (empty when 0) | always on |
 | `other_sessions`, `session_count` | Number of other open sessions (empty when 0), and total count | always on |

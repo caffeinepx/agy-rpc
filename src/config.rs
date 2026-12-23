@@ -59,6 +59,7 @@ pub const VARIABLES: &[&str] = &[
     "error",
     "session_title",
     "tokens",
+    "cost",
     "turns",
     "edits",
     "commands",
@@ -598,7 +599,8 @@ preset = "default"
 #
 # Available variables:
 #   {project} {branch} {model} {effort} {activity}
-#   {tokens} {turns}            empty until show_stats = true below
+#   {tokens} {cost} {turns}     empty until show_stats = true below.
+#                               {cost} stays empty: Antigravity does not record a per-session USD cost.
 #   {file}                      empty until show_file_names = true (name only, no path)
 #   {command}                   empty until show_commands = true (program name only, never args)
 #   A {file} or {command} already written on the same line is not written again.
@@ -730,7 +732,7 @@ show_model = true             # {model} {effort}
 show_file_names = false       # {file}: "Editing main.rs"
 show_commands = false         # {command}: program name only ("cargo"), never the full command
 show_session_title = false    # {session_title}: Antigravity's conversation title
-show_stats = false            # {tokens} {turns}
+show_stats = false            # {tokens} {cost} {turns}
 # Matching workspaces show hidden_project_name and hide branch/file/command/title/repo.
 # Plain paths hide the directory and everything below it; globs: * ** ?
 hidden_projects = []          # e.g. ["~/work", "~/clients/*"]
@@ -791,6 +793,46 @@ mod tests {
             "Sitting here like a dumb bitch"
         );
         assert_eq!(c.labels["edit"].render(&|_| None), "Hacking stuff");
+    }
+
+    #[test]
+    fn grok_style_cost_template_is_accepted() {
+        let c = Compiled::from_toml(
+            r#"
+            preset = "unhinged"
+            [display]
+            details = "{activity}[ {file}][ · +{other_sessions} more]"
+            state = "{project}[ ✦ {tokens} tokens][ · {cost}]"
+            [privacy]
+            show_stats = true
+            "#,
+        )
+        .unwrap();
+        assert_eq!(c.cfg.preset, "unhinged");
+        assert_eq!(
+            c.labels["idle"].render(&|_| None),
+            "Sitting here like a dumb bitch"
+        );
+    }
+
+    #[test]
+    fn builtin_presets_cover_every_state() {
+        for name in ["default", "unhinged", "mommy", "nsfw"] {
+            let c = Compiled::from_toml(&format!("preset = \"{name}\"")).unwrap();
+            for key in STATE_KEYS.iter().chain(SESSION_KEYS) {
+                assert!(c.labels.contains_key(*key), "{name} missing {key}");
+            }
+        }
+        let mommy = Compiled::from_toml("preset = \"mommy\"").unwrap();
+        assert_eq!(
+            mommy.labels["read"].render(&|_| None),
+            "Quiet! Mommy's reading files…"
+        );
+        let nsfw = Compiled::from_toml("preset = \"nsfw\"").unwrap();
+        assert_eq!(
+            nsfw.labels["terminal"].render(&|name| (name == "command").then(|| "cargo".into())),
+            "Cumming all over cargo"
+        );
     }
 
     #[test]

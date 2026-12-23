@@ -270,6 +270,7 @@ fn preview(cfg: &config::Compiled) {
         ("error", fail),
     ];
 
+    println!("preset: {}", cfg.cfg.preset);
     let mut state = daemon::state::State::new(agy_home);
     let now = daemon::now_ms();
     for (key, ev) in samples {

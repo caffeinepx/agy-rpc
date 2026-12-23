@@ -370,10 +370,13 @@ impl State {
         if session.workspace.as_os_str().is_empty() && !workspace.as_os_str().is_empty() {
             session.workspace = workspace;
         }
-        if session.transcript_path.is_none()
-            && let Some(tp) = str_field(ev, &["transcriptPath", "transcript_path"])
+        let hinted = str_field(ev, &["transcriptPath", "transcript_path"]);
+        if session
+            .transcript_path
+            .as_deref()
+            .is_none_or(|p| !p.is_file())
         {
-            session.transcript_path = Some(PathBuf::from(tp));
+            session.transcript_path = enrich::resolve_transcript_path(&agy_home, &id, hinted);
         }
         if let Some(raw_model) = str_field(ev, &["modelName", "model_name"])
             && let Some((model, effort)) = enrich::parse_model_and_effort(raw_model)
@@ -389,7 +392,6 @@ impl State {
                 session.started_s = now_ms / 1000;
                 session.activity = Activity::Idle;
                 session.subagents = 0;
-                session.refresh(&agy_home);
             }
             "PreInvocation" => {
                 let inv = ev.get("invocationNum").and_then(Value::as_u64).unwrap_or(0);
@@ -397,7 +399,6 @@ impl State {
                     session.turn_started_s = Some(now_ms / 1000);
                 }
                 session.activity = Activity::Thinking;
-                session.refresh(&agy_home);
             }
             "PreToolUse" => {
                 let tool_call = ev.get("toolCall");
@@ -425,6 +426,7 @@ impl State {
                         ["CommandLine", "command", "Command"]
                             .iter()
                             .find_map(|k| a.get(*k).and_then(Value::as_str))
+                            .map(unquote)
                     })
                     .and_then(command_program);
                 session.activity = Activity::Tool {
@@ -445,9 +447,7 @@ impl State {
                 }
                 session.activity = Activity::Thinking;
             }
-            "PostInvocation" => {
-                session.refresh(&agy_home);
-            }
+            "PostInvocation" => {}
             "Notification" => {
                 match str_field(
                     ev,
@@ -479,10 +479,10 @@ impl State {
                 }
                 session.turn_started_s = None;
                 session.subagents = 0;
-                session.refresh(&agy_home);
             }
             _ => {}
         }
+        session.refresh(&agy_home);
     }
 
     /// Time-based transitions: expire errors, drop unverified stale sessions.
@@ -514,9 +514,25 @@ fn file_from_args(args: &Value) -> Option<String> {
     ]
     .iter()
     .find_map(|k| args.get(*k).and_then(Value::as_str))
+    .map(unquote)
     .and_then(|p| Path::new(p).file_name())
     .map(|n| n.to_string_lossy().into_owned())
     .filter(|n| !n.is_empty())
+}
+
+/// Transcripts sometimes wrap values in extra quotes (`"\"/tmp/a.rs\""`).
+/// Live hook payloads do not, but stripping keeps both shapes usable.
+fn unquote(s: &str) -> &str {
+    let s = s.trim();
+    let bytes = s.as_bytes();
+    if bytes.len() >= 2
+        && ((bytes[0] == b'"' && bytes[bytes.len() - 1] == b'"')
+            || (bytes[0] == b'\'' && bytes[bytes.len() - 1] == b'\''))
+    {
+        &s[1..s.len() - 1]
+    } else {
+        s
+    }
 }
 
 /// The program a shell command runs, e.g. `cd x && FOO=1 sudo cargo test` -> `cargo`.
@@ -567,6 +583,13 @@ mod tests {
 
     fn state() -> State {
         State::new("/nonexistent-agy-home")
+    }
+
+    fn fixture(name: &str) -> Value {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/events")
+            .join(name);
+        serde_json::from_str(&std::fs::read_to_string(p).unwrap()).unwrap()
     }
 
     #[test]
@@ -727,6 +750,166 @@ mod tests {
             command_program("curl -H 'Authorization: tok' x"),
             Some("curl".into())
         );
+    }
+
+    #[test]
+    fn replays_captured_agy_session() {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/events/session_sequence.jsonl");
+        let events: Vec<Value> = std::fs::read_to_string(p)
+            .unwrap()
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let names: Vec<&str> = events
+            .iter()
+            .map(|e| e["hookEventName"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "SessionStart",
+                "PreInvocation",
+                "PreToolUse",
+                "PreToolUse",
+                "PostToolUse",
+                "PostToolUse",
+                "PreToolUse",
+                "PostToolUse",
+                "PostInvocation",
+                "PreInvocation",
+                "PostInvocation",
+                "Stop"
+            ]
+        );
+
+        let mut st = state();
+        let id = "aa3699ea-babd-4dc9-bd61-81caa161d2e5";
+        let mut seen = Vec::new();
+        for (i, ev) in events.iter().enumerate() {
+            st.apply(ev, 1_000 * (i as u64 + 1));
+            seen.push(st.sessions.get(id).map(|s| s.activity.key().to_owned()));
+        }
+        assert_eq!(
+            seen,
+            [
+                Some("idle".into()),
+                Some("thinking".into()),
+                Some("terminal".into()),
+                Some("read".into()),
+                Some("thinking".into()),
+                Some("thinking".into()),
+                Some("edit".into()),
+                Some("thinking".into()),
+                Some("thinking".into()),
+                Some("thinking".into()),
+                Some("thinking".into()),
+                Some("idle".into()),
+            ]
+        );
+        let s = st.sessions.get(id).unwrap();
+        assert_eq!(s.project_name(), "agy-rpc");
+        assert_eq!(s.commands, 1);
+        assert_eq!(s.edits, 1);
+        assert_eq!(s.model(), Some("gemini-4-hydrogen"));
+        assert_eq!(s.effort(), Some("low"));
+    }
+
+    #[test]
+    fn captured_tool_payloads_record_file_and_program() {
+        let mut st = state();
+        st.apply(&fixture("pre_tool_use_read.json"), 1_000);
+        match &st.primary().unwrap().activity {
+            Activity::Tool { kind, file, .. } => {
+                assert_eq!(*kind, ToolKind::Read);
+                assert_eq!(file.as_deref(), Some("README.md"));
+            }
+            a => panic!("{a:?}"),
+        }
+        st.apply(&fixture("pre_tool_use_terminal.json"), 2_000);
+        match &st.primary().unwrap().activity {
+            Activity::Tool { kind, command, .. } => {
+                assert_eq!(*kind, ToolKind::Terminal);
+                assert_eq!(command.as_deref(), Some("pwd"));
+            }
+            a => panic!("{a:?}"),
+        }
+        st.apply(&fixture("pre_tool_use_edit.json"), 3_000);
+        match &st.primary().unwrap().activity {
+            Activity::Tool { kind, file, .. } => {
+                assert_eq!(*kind, ToolKind::Edit);
+                assert_eq!(file.as_deref(), Some("scratch.txt"));
+            }
+            a => panic!("{a:?}"),
+        }
+    }
+
+    #[test]
+    fn quoted_transcript_style_args_are_unquoted() {
+        let mut st = state();
+        st.apply(
+            &json!({
+                "hookEventName": "PreToolUse",
+                "conversationId": "q",
+                "cwd": "/w/proj",
+                "toolCall": {
+                    "name": "read_file",
+                    "args": {"Path": "\"/etc/os-release\""}
+                }
+            }),
+            1_000,
+        );
+        match &st.primary().unwrap().activity {
+            Activity::Tool { file, .. } => assert_eq!(file.as_deref(), Some("os-release")),
+            a => panic!("{a:?}"),
+        }
+        st.apply(
+            &json!({
+                "hookEventName": "PreToolUse",
+                "conversationId": "q",
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": "\"pwd && date\""}
+                }
+            }),
+            2_000,
+        );
+        match &st.primary().unwrap().activity {
+            Activity::Tool { command, .. } => assert_eq!(command.as_deref(), Some("pwd")),
+            a => panic!("{a:?}"),
+        }
+    }
+
+    #[test]
+    fn missing_transcript_path_falls_back_to_brain_logs() {
+        let home = std::env::temp_dir().join(format!("agy-rpc-fallback-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let id = "aa3699ea-babd-4dc9-bd61-81caa161d2e5";
+        let logs = home
+            .join("brain")
+            .join(id)
+            .join(".system_generated")
+            .join("logs");
+        std::fs::create_dir_all(&logs).unwrap();
+        let fixture =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/transcript_full.jsonl");
+        std::fs::copy(&fixture, logs.join("transcript_full.jsonl")).unwrap();
+
+        let mut st = State::new(&home);
+        st.apply(
+            &json!({
+                "hookEventName": "PreInvocation",
+                "conversationId": id,
+                "cwd": "/home/latte/Projects/agy-rpc",
+                "invocationNum": 0
+            }),
+            1_000,
+        );
+        let s = st.primary().unwrap();
+        assert_eq!(s.transcript.turns, 1);
+        assert_eq!(s.transcript.total_tokens, 13662 + 235 + 2635 + 11406 + 99);
+        assert_eq!(s.model(), Some("gemini-4-hydrogen"));
+        let _ = std::fs::remove_dir_all(&home);
     }
 
     #[test]

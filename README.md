@@ -30,7 +30,7 @@ curl -fsSL https://raw.githubusercontent.com/caffeinepx/agy-rpc/main/install.sh 
 
 Then open a new `agy` session (or send a prompt in an existing one). That's it.
 
-The script installs `agy-rpc` to `~/.local/bin` without sudo, registers the global Antigravity plugin hook, and asks whether to start at login with systemd. Pass `sh -s -- --systemd`, `--no-systemd`, `--version v0.1.0`, or `--uninstall` to skip the prompt or remove it.
+The script installs `agy-rpc` to `~/.local/bin` without sudo, registers the global Antigravity plugin hook, and asks whether to start at login with systemd. Pass `sh -s -- --systemd`, `--no-systemd`, `--version v0.1.1`, or `--uninstall` to skip the prompt or remove it.
 
 You can also download a prebuilt binary from [Releases](https://github.com/caffeinepx/agy-rpc/releases) or build from source:
 
@@ -61,7 +61,7 @@ state   = "{activity}[ · {sessions}]"
 show_file_names = true   # "Editing main.rs" instead of "Editing code"
 ```
 
-By default, only the project name, git branch, model, and activity type are shared. File names, command program names, token/turn stats, and conversation titles are opt-in. Full shell commands and prompts are never sent.
+By default, only the project name, git branch, model, and activity type are shared. File names, command program names, token/turn stats, and conversation titles are opt-in. `{cost}` is accepted in templates and stays empty, because Antigravity does not record a per-session dollar amount. Full shell commands and prompts are never sent.
 
 See [docs/config.md](docs/config.md) for every variable, custom presets, per-state overrides, buttons, and hidden projects.
 

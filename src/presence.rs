@@ -144,6 +144,9 @@ pub fn variables(
             "turns",
             (s.transcript.turns > 0).then(|| s.transcript.turns.to_string()),
         );
+        // `{cost}` is a known variable so grok-rpc templates load. Antigravity
+        // does not record a per-session USD amount, so it stays empty and
+        // optional sections such as `[ · {cost}]` hide themselves.
     }
     put(&mut v, "edits", Some(s.edits.to_string()));
     put(&mut v, "commands", Some(s.commands.to_string()));
@@ -337,6 +340,50 @@ mod tests {
         let v = render(&st, &c, &ctx(2_000)).unwrap();
         assert_eq!(v["details"], "Fix the secret thing");
         assert_eq!(v["state"], "Editing secret.rs · 1.3M tokens · 4 turns");
+    }
+
+    #[test]
+    fn grok_style_cost_section_hides_when_empty() {
+        let st = edit_state();
+        let c = cfg(r#"
+            preset = "unhinged"
+            [privacy]
+            show_file_names = true
+            show_stats = true
+            [display]
+            details = "{activity}[ {file}]"
+            state = "{project}[ ✦ {tokens} tokens][ · {cost}]"
+        "#);
+        let v = render(&st, &c, &ctx(2_000)).unwrap();
+        assert_eq!(v["details"], "Butchering secret.rs");
+        assert_eq!(v["state"], "proj ✦ 1.3M tokens");
+        assert!(!v.to_string().contains('$'));
+    }
+
+    #[test]
+    fn unhinged_preset_uses_file_and_command_when_enabled() {
+        let st = edit_state();
+        let c = cfg(r#"
+            preset = "unhinged"
+            [privacy]
+            show_file_names = true
+            show_commands = true
+        "#);
+        let v = render(&st, &c, &ctx(2_000)).unwrap();
+        assert_eq!(v["state"], "Butchering secret.rs");
+
+        let mut st = State::new("/nonexistent");
+        st.apply(
+            &json!({
+                "hookEventName": "PreToolUse",
+                "conversationId": "a",
+                "workspacePaths": ["/w/proj"],
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "cargo test --offline"}}
+            }),
+            1_000,
+        );
+        let v = render(&st, &c, &ctx(2_000)).unwrap();
+        assert_eq!(v["state"], "Running cargo");
     }
 
     #[test]

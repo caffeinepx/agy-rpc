@@ -96,6 +96,40 @@ pub fn parse_remote(url: &str) -> Option<Repo> {
     })
 }
 
+/// Resolves the transcript AGY is writing for `conversation_id`.
+///
+/// Live CLI hooks point `transcriptPath` at
+/// `brain/<id>/.system_generated/logs/transcript_full.jsonl`. If that hint is
+/// missing or unreadable, fall back to the same folder's `transcript_full.jsonl`
+/// and then `transcript.jsonl`.
+pub fn resolve_transcript_path(
+    agy_home: &Path,
+    conversation_id: &str,
+    hinted: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(path) = hinted.filter(|p| !p.is_empty()) {
+        let hinted = PathBuf::from(path);
+        if hinted.is_file() {
+            return Some(hinted);
+        }
+    }
+    if conversation_id.is_empty() || conversation_id.contains(['/', '\\']) {
+        return None;
+    }
+    let logs = agy_home
+        .join("brain")
+        .join(conversation_id)
+        .join(".system_generated")
+        .join("logs");
+    for name in ["transcript_full.jsonl", "transcript.jsonl"] {
+        let path = logs.join(name);
+        if path.is_file() {
+            return Some(path);
+        }
+    }
+    None
+}
+
 /// Reads the conversation title from `~/.gemini/antigravity-cli/annotations/<id>.pbtxt`.
 /// Format is protobuf text: `title:"Discord RPC For AGY CLI" ...`.
 pub fn read_annotation_title(agy_home: &Path, id: &str) -> Option<String> {
@@ -321,6 +355,49 @@ mod tests {
             Some(("gemini-4-carbon".into(), None))
         );
         assert_eq!(parse_model_and_effort("auto"), None);
+    }
+
+    #[test]
+    fn resolves_hinted_and_fallback_transcripts() {
+        let home = std::env::temp_dir().join(format!("agy-rpc-resolve-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&home);
+        let id = "conv1";
+        let logs = home
+            .join("brain")
+            .join(id)
+            .join(".system_generated")
+            .join("logs");
+        fs::create_dir_all(&logs).unwrap();
+        let full = logs.join("transcript_full.jsonl");
+        fs::write(&full, "{}\n").unwrap();
+        assert_eq!(
+            resolve_transcript_path(&home, id, full.to_str()).as_deref(),
+            Some(full.as_path())
+        );
+        assert_eq!(
+            resolve_transcript_path(&home, id, Some("/no/such/transcript.jsonl")).as_deref(),
+            Some(full.as_path())
+        );
+        fs::remove_file(&full).unwrap();
+        let plain = logs.join("transcript.jsonl");
+        fs::write(&plain, "{}\n").unwrap();
+        assert_eq!(
+            resolve_transcript_path(&home, id, None).as_deref(),
+            Some(plain.as_path())
+        );
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn reads_captured_transcript_full_fixture() {
+        let path =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/transcript_full.jsonl");
+        let mut stats = TranscriptStats::default();
+        refresh_transcript(&path, &mut stats);
+        assert_eq!(stats.turns, 1);
+        assert_eq!(stats.total_tokens, 13662 + 235 + 2635 + 11406 + 99);
+        assert_eq!(stats.model.as_deref(), Some("gemini-4-hydrogen"));
+        assert_eq!(stats.effort.as_deref(), Some("low"));
     }
 
     #[test]

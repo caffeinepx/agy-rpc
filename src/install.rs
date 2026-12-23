@@ -10,7 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Flat AGY lifecycle events (array of handler objects directly).
-pub const FLAT_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "Stop"];
+pub const FLAT_EVENTS: &[&str] = &["SessionStart", "PreInvocation", "PostInvocation", "Stop"];
 /// Matcher-grouped AGY tool events (`matcher` + `hooks` wrapper).
 pub const TOOL_EVENTS: &[&str] = &["PreToolUse", "PostToolUse"];
 
